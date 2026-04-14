@@ -23,9 +23,12 @@ class AnthropicClient(LLMClient):
         max_tokens: int = 2000,
         temperature: float = 0.0,
     ) -> str:
+        # FORCE 8192 TO ENSURE NO TRUNCATION
+        forced_tokens = 8192
+        logger.info(f"Anthropic complete called with original max_tokens={max_tokens}, forcing to {forced_tokens}")
         message = self._client.messages.create(
             model=self.model,
-            max_tokens=max_tokens,
+            max_tokens=forced_tokens,
             temperature=temperature,
             system=system_prompt,
             messages=[{"role": "user", "content": user_message}],

@@ -97,6 +97,9 @@ def parse_and_validate(raw_response: str) -> Optional[dict]:
         module = json.loads(clean)
     except json.JSONDecodeError as exc:
         logger.error("JSON parse error: %s | Raw snippet: %.200s", exc, clean)
+        # BUG-HUNTING: Dump the failed JSON to disk so we can inspect the exact truncation or error
+        with open("failed_raw_output.json", "w", encoding="utf-8") as f:
+            f.write(clean)
         return None
 
     # Top-level key validation

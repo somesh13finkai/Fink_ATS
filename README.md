@@ -8,14 +8,14 @@
 ## Architecture
 
 ```
-Resumes (PDF/DOCX)
+Resumes (Manual PDF/DOCX or Zoho Recruit)
        ↓ Phase 1: Parse + Metadata Extract
        ↓ Phase 2: Chunk + Embed (local, all-MiniLM-L6-v2) → ChromaDB
-JD Text
+JD Text (Manual or Zoho Recruit)
        ↓ Phase 3: Embed JD → Cosine Search → Top 30 (ZERO LLM tokens)
        ↓ Phase 4: LLM Assessment per candidate → JSON schema validation
                ↓
-         SQLite (results) → FastAPI → Streamlit UI
+         SQLite (results) → FastAPI → Streamlit UI / Zoho Write-back
 ```
 
 ---
@@ -35,7 +35,8 @@ python -m spacy download en_core_web_sm
 ### 3. Configure Environment
 ```bash
 cp .env.example .env
-# Edit .env — API keys are optional (can be entered in Streamlit sidebar at runtime)
+# Edit .env — add your Zoho credentials:
+# ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET, ZOHO_REFRESH_TOKEN, ZOHO_DC
 ```
 
 ### 4. Start FastAPI Backend
@@ -59,15 +60,26 @@ http://localhost:8501
 
 | Step | Action | Where |
 |------|--------|--------|
-| 1 | Select LLM provider, model, API key | Sidebar |
-| 2 | Enter a Job ID (e.g. `senior-pm-apr2026`) | Tab 1 |
-| 3 | Upload PDF/DOCX resumes (up to 1000) | Tab 1 |
-| 4 | Click **Upload & Ingest Resumes** | Tab 1 |
-| 5 | Monitor progress bar (polls every refresh) | Tab 1 |
-| 6 | Paste full JD text | Tab 2 |
-| 7 | Click **Run Ranking** | Tab 2 |
-| 8 | Switch to Tab 3 → **Load Results** | Tab 3 |
-| 9 | Expand candidates, view assessment, download DOCX | Tab 3 |
+| 1 | Configure Zoho Credentials in `.env` | Local Files |
+| 2 | Select LLM provider, model, API key | Sidebar |
+| 3 | Enter Zoho Job ID (e.g. `509822000009650201`) | Tab 1 |
+| 4 | Click **Ingest from Zoho** (or manual upload) | Tab 1 |
+| 5 | Monitor progress bar (Zoho JD + Resumes flow) | Tab 1 |
+| 6 | Semantic Search & Ranking (Top 30) | Tab 2 |
+| 7 | View results and **Push to Zoho** updates | Tab 3 |
+
+---
+
+## Zoho Recruit Integration (Live)
+
+The pipeline now features a deep implementation of the Zoho Recruit v2 API:
+
+- **Automated Ingestion**: Fetch Job Description and all associated Candidate resumes with one click/API call.
+- **Smart Attachment Picking**: Automatically identifies the best Resume/CV from multiple candidate attachments.
+- **Full Profile Enrichment**: Pulls candidate metadata (name, email, phone, exp) directly from Zoho.
+- **Bidirectional Sync**:
+    - **Write-back Score**: Pushes the matching score and tier to Zoho custom fields (`ATS_Fit_Score`, `ATS_Profile_Tier`).
+    - **Pipeline Movement**: Moves candidates across hiring stages (e.g., from `Applied` to `Screening` or `Interview`) directly from the ATS.
 
 ---
 
@@ -87,11 +99,11 @@ http://localhost:8501
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api/ingest` | Upload resumes, start ingestion |
+| `POST` | `/api/ingest` | Manual upload resumes, start ingestion |
+| `POST` | `/api/zoho/ingest` | **Trigger full Zoho JD + Candidate pull** |
 | `GET` | `/api/status/{job_id}` | Check ingestion/ranking status |
 | `POST` | `/api/rank` | Start LLM ranking for a job |
 | `GET` | `/api/results/{job_id}` | Get ranked candidate list |
-| `GET` | `/api/results/{job_id}/{candidate_id}/module` | Full assessment JSON |
 | `GET` | `/api/results/{job_id}/{candidate_id}/docx` | Download branded DOCX |
 
 **API Docs:** http://localhost:8000/docs
@@ -134,15 +146,3 @@ pytest tests/test_metadata.py -v
 - **One LLM call per candidate**: Never batched; ensures full context and isolated assessment
 - **Retry with backoff**: Up to 3 retries on LLM failures, exponential backoff via `tenacity`
 - **All providers swappable**: Selected at runtime from Streamlit sidebar, no hardcoded provider
-
----
-
-## Zoho Recruit Integration (Phase 2 — Coming Soon)
-
-The Zoho Recruit API layer (FR-17, FR-18, FR-19) is planned for Phase 2.
-It will enable:
-- Fetching candidates and resumes directly from Zoho
-- Pushing ranked results (Poor / Good / Perfect buckets) back to Zoho
-- Timeline: ~2 days of implementation once the pipeline is validated
-
-Until then, use the Streamlit UI as the integration layer.

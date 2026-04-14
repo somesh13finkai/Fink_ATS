@@ -11,6 +11,63 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+_OCR_READER = None
+
+def get_ocr_reader():
+    global _OCR_READER
+    if _OCR_READER is None:
+        import logging
+        logging.getLogger(__name__).info("Initializing EasyOCR Model (this happens once)...")
+        import easyocr
+        import torch
+        use_gpu = torch.backends.mps.is_available() or torch.cuda.is_available()
+        _OCR_READER = easyocr.Reader(['en'], gpu=use_gpu)
+    return _OCR_READER
+
+
+def extract_text_ocr(path: str | Path) -> Optional[str]:
+    """
+    Fallback OCR using pyMuPDF to render pages to images and EasyOCR to read text.
+    """
+    try:
+        import fitz
+        import numpy as np
+        
+        reader = get_ocr_reader()
+        doc = fitz.open(str(path))
+        extracted_text = []
+
+        for page in doc:
+            pix = page.get_pixmap()
+            
+            # Convert pixmap to numpy array
+            if pix.n == 1:
+                img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w)
+            elif pix.n == 3: # RGB
+                img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, 3)
+            elif pix.n == 4: # RGBA
+                import cv2
+                img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, 4)
+                img = cv2.cvtColor(img, cv2.COLOR_RGBA2RGB)
+            else:
+                logger.warning("Unsupported pixmap format: %d channels for %s", pix.n, path)
+                continue
+                
+            results = reader.readtext(img, detail=0, paragraph=True)
+            extracted_text.extend(results)
+
+        doc.close()
+        
+        text = "\n".join(extracted_text).strip()
+        if not text:
+            return None
+            
+        return text
+
+    except Exception as exc:
+        logger.error("EasyOCR fallback failed for %s: %s", path, exc)
+        return None
+
 
 def extract_text_pdf(path: str | Path) -> Optional[str]:
     """
@@ -38,10 +95,8 @@ def extract_text_pdf(path: str | Path) -> Optional[str]:
         doc.close()
 
         if not pages_text:
-            logger.warning(
-                "PDF appears to be image-only or empty: %s", path
-            )
-            return None
+            logger.warning("PDF %s appears to be image-only. Attempting EasyOCR fallback...", path)
+            return extract_text_ocr(path)
 
         return "\n".join(pages_text).strip()
 

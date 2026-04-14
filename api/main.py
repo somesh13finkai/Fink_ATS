@@ -23,6 +23,7 @@ from pipeline.results_store import (
     save_result, get_results, get_result_module, log_error,
     SessionLocal,
 )
+from pydantic import BaseModel
 from settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -54,7 +55,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _run_ingestion(job_id: str, file_paths: List[Path]):
+def _run_ingestion(job_id: str, file_paths: List[Path], zoho_id_map: Optional[Dict[str, str]] = None):
     """
     Background task: parse → chunk → embed → upsert for each resume.
     Runs after files are saved to disk.
@@ -75,6 +76,7 @@ def _run_ingestion(job_id: str, file_paths: List[Path]):
                 raw_bytes = file_path.read_bytes()
                 doc_id = _sha256(raw_bytes)
 
+                logger.info("[%s] 📄 Extracting text from file: %s", job_id, filename)
                 # Phase 1: Extract text
                 text = extract_text(file_path)
                 if not text:
@@ -97,6 +99,7 @@ def _run_ingestion(job_id: str, file_paths: List[Path]):
                     "email": meta.get("email") or "",
                     "phone": meta.get("phone") or "",
                     "years_exp": float(meta.get("years_exp") or 0.0),
+                    "zoho_candidate_id": zoho_id_map.get(filename) if zoho_id_map else None
                 }
 
                 # Phase 2: Chunk + embed + upsert
@@ -107,6 +110,7 @@ def _run_ingestion(job_id: str, file_paths: List[Path]):
                     increment_job_counters(job_id, failed=1)
                     continue
 
+                logger.info("[%s] 🧠 Generating embeddings for %d chunks of %s...", job_id, len(chunks), filename)
                 embeddings = encode(chunks)
                 upsert_document(
                     doc_id=doc_id,
@@ -136,7 +140,66 @@ def _run_ingestion(job_id: str, file_paths: List[Path]):
         db.close()
 
 
-def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: str):
+def _run_zoho_orchestration(zoho_job_id: str):
+    """
+    Background Task: 
+    Connects to Zoho Recruit -> Fetches JD -> Fetches Candidates -> Downloads PDFs -> Triggers Embedding Ingestion.
+    """
+    from providers.zoho_client import ZohoClient
+    db = SessionLocal()
+    
+    try:
+        logger.info("[%s] 🌐 Starting Zoho Recruit Orchestration Pipe...", zoho_job_id)
+        update_job_status(zoho_job_id, "running", db)
+        
+        client = ZohoClient()
+        
+        # 1. Fetch Job Description and save to file locally
+        jd_text = client.get_job_description(zoho_job_id)
+        if jd_text:
+            job_dir = _settings.RESUMES_DIR / zoho_job_id
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "zoho_job_description.txt").write_text(jd_text, encoding="utf-8")
+            logger.info("[%s] Downloaded Job Description.", zoho_job_id)
+            
+        # 2. Fetch Candidates
+        candidates = client.get_candidates_for_job(zoho_job_id)
+        if not candidates:
+            log_error(zoho_job_id, "ZOHO", "No candidates found attached to this Job Opening.")
+            update_job_status(zoho_job_id, "done", db)
+            return
+            
+        logger.info("[%s] Found %d associated candidates. Downloading resumes...", zoho_job_id, len(candidates))
+        
+        # 3. Download Resume Attachments
+        saved_paths: List[Path] = []
+        zoho_id_map: Dict[str, str] = {}
+        for cand in candidates:
+            candidate_id = cand.get("id")
+            if not candidate_id:
+                continue
+            path = client.download_candidate_resume(candidate_id, zoho_job_id)
+            if path:
+                saved_paths.append(path)
+                zoho_id_map[path.name] = candidate_id
+                
+        # 4. Trigger Internal Pipeline
+        if saved_paths:
+            logger.info("[%s] Successfully downloaded %d resumes. Bridging to internal Vector Engine...", zoho_job_id, len(saved_paths))
+            # Hand over to the primary ingestion function asynchronously
+            _run_ingestion(zoho_job_id, saved_paths, zoho_id_map=zoho_id_map)
+        else:
+            logger.warning("[%s] No valid attachments found to ingest.", zoho_job_id)
+            update_job_status(zoho_job_id, "done", db)
+            
+    except Exception as exc:
+        logger.exception("Fatal error orchestrating Zoho for job %s: %s", zoho_job_id, exc)
+        update_job_status(zoho_job_id, "failed", db)
+    finally:
+        db.close()
+
+
+def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: str, zoho_sync: bool = False):
     """
     Background task: embed JD → semantic search → LLM assessment for each of top-30.
     """
@@ -150,6 +213,8 @@ def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: 
     try:
         update_job_status(job_id, "running", db)
         start_ts = time.perf_counter()
+        
+        logger.info("[%s] 🚀 Started Ranking Pipeline. Processing JD (%d characters)...", job_id, len(jd_text))
 
         # Phase 3: Semantic search (zero LLM tokens)
         top_candidates = rank_candidates(jd_text=jd_text, job_id=job_id)
@@ -162,8 +227,21 @@ def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: 
         prompt_path = Path("prompts/assess_v1.txt")
         system_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
 
+        logger.info("[%s] 🎯 Semantic search retrieved %d candidates. Starting LLM Assessment...", job_id, len(top_candidates))
+
         # Phase 4: LLM assessment — one call per candidate
         llm = get_llm_client(provider=provider, model=model, api_key=api_key)
+        logger.info("[%s] 🤖 Initialized LLM Client: %s | Model: %s", job_id, provider.upper(), model)
+
+        zoho = None
+        if zoho_sync:
+            from providers.zoho_client import ZohoClient
+            zoho = ZohoClient()
+            logger.info("[%s] 🌐 Zoho Sync enabled for this run.", job_id)
+
+        total_input_tokens = 0
+        total_output_tokens = 0
+        candidate_logs = []
 
         for rank_idx, candidate in enumerate(top_candidates, start=1):
             doc_id = candidate["doc_id"]
@@ -173,6 +251,7 @@ def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: 
             similarity_score = candidate.get("similarity_score", 0.0)
 
             try:
+                logger.info("[%s] ⏳ Assessing Candidate #%d: %s... (Waiting for LLM response)", job_id, rank_idx, filename)
                 raw_response = assess_candidate(
                     llm=llm,
                     resume_text=resume_text,
@@ -200,6 +279,42 @@ def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: 
                 )
                 logger.info("[%s] Ranked #%d: %s (score=%.2f)", job_id, rank_idx, filename, module.get("overall_fit_score", 0))
 
+                # --- Zoho Sync ---
+                if zoho:
+                    try:
+                        fit_score = module.get("overall_fit_score", 0.0)
+                        tier = module.get("profile_tier", "Uncategorized")
+                        rec = module.get("recommendation", "")
+                        
+                        # Use Zoho ID if it was stored during ingestion
+                        zoho_id = meta.get("zoho_candidate_id") or doc_id
+                        
+                        # Write Score
+                        zoho.write_ats_score_to_zoho(
+                            candidate_id=zoho_id,
+                            overall_fit_score=fit_score,
+                            profile_tier=tier,
+                            recommendation=rec
+                        )
+                        
+                        # Auto-move Top 1 to Interview
+                        if rank_idx == 1:
+                            zoho.update_application_status(job_id, zoho_id, "Interview")
+                            
+                    except Exception as zerr:
+                        logger.error("[%s] Zoho Sync failed for %s: %s", job_id, filename, zerr)
+
+                # Track approximate tokens
+                in_tok = len(system_prompt + jd_text + resume_text) // 4
+                out_tok = len(raw_response) // 4
+                total_input_tokens += in_tok
+                total_output_tokens += out_tok
+                candidate_logs.append({
+                    "filename": filename,
+                    "input_tokens": in_tok,
+                    "output_tokens": out_tok
+                })
+
             except Exception as exc:
                 logger.error("[%s] Assessment failed for %s: %s", job_id, filename, exc)
                 log_error(job_id, filename, f"Assessment failed: {exc}", db=db)
@@ -207,6 +322,46 @@ def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api_key: 
         duration_ms = int((time.perf_counter() - start_ts) * 1000)
         update_job_status(job_id, "done", db, duration_ms=duration_ms)
         logger.info("[%s] Ranking complete in %d ms.", job_id, duration_ms)
+
+        # ── COST PROJECTIONS ──────────────────────────────────────────────────
+        if candidate_logs:
+            avg_in = sum(c["input_tokens"] for c in candidate_logs) / len(candidate_logs)
+            avg_out = sum(c["output_tokens"] for c in candidate_logs) / len(candidate_logs)
+            
+            # Pricing table ($ per 1M tokens)
+            pricing = {
+                "Anthropic (Claude 3 Haiku)": {"in": 0.25, "out": 1.25},
+                "OpenAI (GPT-4o-mini)": {"in": 0.15, "out": 0.60},
+                "Google (Gemini 1.5 Flash)": {"in": 0.075, "out": 0.30},
+                "Grok (Beta)": {"in": 5.00, "out": 15.00},
+                "Ollama (Local)": {"in": 0.0, "out": 0.0},
+            }
+            
+            import datetime
+            report = f"## Job Run: {job_id} | Time: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            report += f"**Model Used:** {model} | **Provider:** {provider.capitalize()}\n\n"
+            report += "### Candidates Assessed\n\n"
+            report += "| Filename | Input Tokens | Output Tokens |\n|---|---|---|\n"
+            for c in candidate_logs:
+                report += f"| {c['filename']} | {c['input_tokens']:,} | {c['output_tokens']:,} |\n"
+            
+            report += f"\n**Averages per candidate:** {int(avg_in):,} Input | {int(avg_out):,} Output\n\n"
+            report += "### Projected Cost for 3,000 Candidates\n\n"
+            report += "| Provider (Cheapest Models) | Projected Cost (USD) |\n|---|---|\n"
+            
+            for prov_name, rates in pricing.items():
+                cost_in = (avg_in / 1_000_000) * rates["in"] * 3000
+                cost_out = (avg_out / 1_000_000) * rates["out"] * 3000
+                total_cost = cost_in + cost_out
+                report += f"| {prov_name} | ${total_cost:,.2f} |\n"
+            
+            report += "\n---\n\n"
+            
+            out_file = Path("token_cost_projections.md")
+            if not out_file.exists():
+                out_file.write_text("# Token Cost Projections (Finkraft ATS)\n\n", encoding="utf-8")
+            with open(out_file, "a", encoding="utf-8") as f:
+                f.write(report)
 
     except Exception as exc:
         logger.exception("Fatal ranking error for job %s: %s", job_id, exc)
@@ -228,6 +383,12 @@ async def ingest_resumes(
     Accepts up to 1000 PDF/DOCX files for a job.
     Saves files to disk and queues background ingestion.
     """
+    if len(job_id) > 100:
+        raise HTTPException(
+            status_code=400,
+            detail="Job ID is too long. Did you paste the job description by mistake? Keep it under 100 characters."
+        )
+
     job_dir = _settings.RESUMES_DIR / job_id
     job_dir.mkdir(parents=True, exist_ok=True)
 
@@ -244,6 +405,29 @@ async def ingest_resumes(
     background_tasks.add_task(_run_ingestion, job_id, saved_paths)
 
     return IngestResponse(job_id=job_id, total_files=len(saved_paths), status="queued")
+
+
+class ZohoIngestRequest(BaseModel):
+    zoho_job_id: str
+
+@app.post("/api/zoho/ingest")
+async def zoho_ingest_endpoint(
+    request: ZohoIngestRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db)
+):
+    """
+    Triggers a background extraction directly from Zoho Recruit APIs.
+    Downloads the JD & all candidate resumes and processes them natively.
+    """
+    job_id = request.zoho_job_id
+    # Create the internal job record
+    create_job(job_id=job_id, total_files=0, db=db)
+    
+    # Enqueue Zoho extraction
+    background_tasks.add_task(_run_zoho_orchestration, job_id)
+    
+    return {"job_id": job_id, "status": "zoho_extraction_queued"}
 
 
 @app.get("/api/status/{job_id}", response_model=JobStatusResponse)
@@ -288,6 +472,7 @@ async def rank_job(request: RankRequest, background_tasks: BackgroundTasks):
         request.provider,
         request.model,
         request.api_key,
+        request.zoho_sync,
     )
     return RankResponse(job_id=request.job_id, status="ranking_started")
 

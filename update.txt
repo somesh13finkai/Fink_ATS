@@ -1,0 +1,10 @@
+can you give me a detailed prompt for the claude sonnet 4.6 agent to build this for me?
+
+I will also add this document that you have produced in the root directory in the folder that I have opened in antigravity.
+
+
+
+
+now tell me this, I want to integrate this pipeline completely into the zoho recruit dashboard, and I want to take the profiles and resume from there, 
+and then the top candidates (in three buckets, poor, good, perfect), updated in the zoho recruit dashboard itself.
+can we do all of this in 2 days?

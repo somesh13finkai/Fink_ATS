@@ -126,6 +126,7 @@ with tab1:
             "Job ID",
             placeholder="e.g. senior-pm-apr2026",
             help="Unique identifier for this hiring round",
+            max_chars=64,
         )
 
     uploaded_files = st.file_uploader(
@@ -212,6 +213,7 @@ with tab2:
         value=st.session_state.get("active_job_id", ""),
         placeholder="e.g. senior-pm-apr2026",
         key="rank_job_id",
+        max_chars=64,
     )
 
     col_jd1, col_jd2 = st.columns([4, 1])
@@ -249,7 +251,6 @@ with tab2:
                 resp = requests.post(f"{BACKEND_URL}/api/rank", json=payload, timeout=30)
                 resp.raise_for_status()
                 st.success("🚀 Ranking started! Switch to the **Results** tab and refresh to see candidates as they're assessed.")
-                st.session_state["rank_job_id"] = rank_job_id
             except Exception as e:
                 st.error(f"❌ Ranking failed: {e}")
 
@@ -278,6 +279,7 @@ with tab3:
         value=st.session_state.get("rank_job_id", st.session_state.get("active_job_id", "")),
         placeholder="e.g. senior-pm-apr2026",
         key="results_job_id",
+        max_chars=64,
     )
 
     col_r1, col_r2 = st.columns([1, 5])
@@ -371,8 +373,9 @@ with tab3:
                     # Competency analysis
                     st.markdown("#### 🎯 Competency Match Analysis")
                     for comp in mod.get("competency_analysis", []):
-                        with st.expander(f"{comp.get('dimension')} — {comp.get('match_label')}"):
-                            st.write(comp.get("narrative", ""))
+                        st.markdown(f"**{comp.get('dimension')}** — `{comp.get('match_label')}`")
+                        st.caption(comp.get("narrative", ""))
+                        st.markdown("<br>", unsafe_allow_html=True)
 
                     # Interview guide
                     st.markdown("#### 🎤 Interview Guide")

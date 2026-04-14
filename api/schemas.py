@@ -33,6 +33,7 @@ class RankRequest(BaseModel):
     provider: str = Field(..., description="LLM provider: ollama|gemini|openai|anthropic|grok")
     model: str = Field(..., description="Model name, e.g. gemini-1.5-flash")
     api_key: str = Field(default="", description="API key (not required for Ollama)")
+    zoho_sync: bool = Field(default=False, description="Whether to push scores back to Zoho Recruit")
 
 
 class RankResponse(BaseModel):

@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # ── LLM defaults (overridden at runtime from Streamlit sidebar) ────────
     LLM_TEMPERATURE: float = 0.0
-    LLM_MAX_TOKENS: int = 2000
+    LLM_MAX_TOKENS: int = 4096
     LLM_MAX_RETRIES: int = 3
 
     # ── API Server ─────────────────────────────────────────────────────────
@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     GEMINI_API_KEY: str = ""
     GROK_API_KEY: str = ""
+
+    # ── Zoho Recruit API ───────────────────────────────────────────────────
+    ZOHO_CLIENT_ID: str = ""
+    ZOHO_CLIENT_SECRET: str = ""
+    ZOHO_REFRESH_TOKEN: str = ""
+    ZOHO_DC: str = "in"
 
     # ── SQLite ─────────────────────────────────────────────────────────────
     SQLITE_DB_PATH: str = "data/ats.db"
