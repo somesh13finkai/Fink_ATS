@@ -12,8 +12,8 @@ class ZohoAuth:
         self.access_token: Optional[str] = None
         self.expires_at: float = 0.0
 
-    def get_token(self) -> str:
-        """Get a valid access token, refreshing if necessary."""
+    async def get_token(self) -> str:
+        """Get a valid access token, refreshing if necessary (async)."""
         if not self.settings.ZOHO_CLIENT_ID or not self.settings.ZOHO_REFRESH_TOKEN:
             raise ValueError("ZOHO_CLIENT_ID or ZOHO_REFRESH_TOKEN not set in .env. Please configure them before using the Zoho Integration.")
 
@@ -30,7 +30,9 @@ class ZohoAuth:
             "grant_type": "refresh_token"
         }
         
-        response = httpx.post(url, params=params)
+        async with httpx.AsyncClient() as client:
+            response = await client.post(url, params=params, timeout=30.0)
+            
         if response.status_code != 200:
             logger.error("Failed to refresh Zoho token. Did you whitelist the IP or use correct credentials?")
             raise Exception(f"Failed to refresh Zoho token: {response.text}")
@@ -49,6 +51,6 @@ class ZohoAuth:
 # Singleton instance for the application lifecycle
 _zoho_auth = ZohoAuth()
 
-def get_valid_zoho_token() -> str:
-    """Helper method to inject into headers."""
-    return _zoho_auth.get_token()
+async def get_valid_zoho_token() -> str:
+    """Helper method to inject into headers (async)."""
+    return await _zoho_auth.get_token()

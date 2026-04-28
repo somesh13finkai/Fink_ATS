@@ -146,3 +146,125 @@ pytest tests/test_metadata.py -v
 - **One LLM call per candidate**: Never batched; ensures full context and isolated assessment
 - **Retry with backoff**: Up to 3 retries on LLM failures, exponential backoff via `tenacity`
 - **All providers swappable**: Selected at runtime from Streamlit sidebar, no hardcoded provider
+
+---
+
+## Detailed Code Documentation
+
+### Root Files
+
+- **`app.py`**: Streamlit UI for ATS RAG Pipeline.
+  - Connects directly to FastAPI backend (`STREAMLIT_BACKEND_URL`). Provides 3 tabs: Upload & Ingest, Rank Candidates, Results. Contains CSS and UI logic.
+  - `refresh_status()`: Polls the backend for ingestion/ranking job status.
+  - `_tier_badge(tier: str)`: Returns HTML for tier badges.
+  - `_rec_badge(rec: str)`: Returns HTML for recommendation badges.
+
+- **`settings.py`**: All configuration loaded from environment / `.env` file.
+  - `Settings`: Pydantic BaseSettings class holding configuration including Paths, Vector Store, Chunking, Retrieval, LLM defaults, and API Keys.
+  - `get_settings()`: Returns a cached instance of `Settings`.
+
+### API Module (`/api/`)
+
+- **`main.py`**: FastAPI application entry point, including background tasks orchestration.
+  - `on_startup()`: FastAPI startup event.
+  - `_sha256(data: bytes)`: Helper to generate hashes.
+  - `_run_ingestion(...)`: Background task for parse → chunk → embed → upsert.
+  - `_run_zoho_orchestration(...)`: Background task to fetch JD/candidates from Zoho, trigger download and ingestion.
+  - `_run_ranking(...)`: Background task to embed JD, run semantic search, and assess using LLMs.
+  - `ingest_resumes(...)`: Endpoint `POST /api/ingest` for manual uploads.
+  - `local_ingest_endpoint(...)`: Trigger ingestion for already present files.
+  - `local_rank_endpoint(...)`: Trigger ranking using existing JD.
+  - `job_status(...)`: Status check endpoint `GET /api/status/{job_id}`.
+  - `rank_job(...)`: LLM ranking endpoint `POST /api/rank`.
+  - `get_job_results(...)`: Results endpoint `GET /api/results/{job_id}`.
+  - `get_candidate_module(...)`: Endpoint returning assessment JSON.
+  - `download_candidate_docx(...)`: Endpoint to stream branded DOCX.
+
+- **`middleware.py`**:
+  - `RequestLoggingMiddleware.dispatch()`: Logs method, path, status, and duration for requests.
+
+- **`schemas.py`**: Pydantic models.
+  - Defined request and response models like `IngestResponse`, `JobStatusResponse`, `RankRequest`, `ResultsResponse`, `CandidateSummary`, `AssessmentModuleResponse`.
+
+### Pipeline Module (`/pipeline/`)
+
+- **`chunker.py`**: Text chunking via LangChain.
+  - `chunk_text(text: str)`: Splits raw resume text into overlapping chunks.
+
+- **`docx_renderer.py`**: Branded DOCX export.
+  - Internal XML helpers for styled cells/margins/widths (`_set_cell_bg`, `_para_style`, `_heading_para`, `_body_para`).
+  - `render_module(...)`: Builds complete branded A4 DOCX assessment report.
+
+- **`embedder.py`**: Embedding wrapper.
+  - `encode(texts: List[str])`: Encode a list of text strings.
+  - `embed_single(text: str)`: Convenience wrapper for single text.
+
+- **`llm_client.py`**: LLM factory and runner.
+  - `get_llm_client(...)`: Runtime factory for concrete LLM clients.
+  - `assess_candidate(...)`: Exponential backoff wrapper calling LLM to assess candidate against JD.
+
+- **`metadata_extractor.py`**: spaCy-based metadata extraction.
+  - `extract_email(text: str)`
+  - `extract_phone(text: str)`
+  - `calculate_years_of_experience(text: str)`: Sums non-overlapping date ranges in text.
+  - `extract_metadata(text: str)`: Extracts email, phone, and total experience into dict.
+
+- **`ranker.py`**: Phase 3 Semantic Search.
+  - `embed_jd(jd_text: str)`: Returns JD embedding vector using the same local embedding model.
+  - `get_top_k(...)`: Queries ChromaDB for most similar resumes.
+  - `rank_candidates(...)`: Full semantic search pipeline.
+
+- **`response_parser.py`**: LLM Output Validation.
+  - Validators for LLM structural output (`_validate_scorecard`, `_validate_competency`, `_validate_interview_guide`).
+  - `parse_and_validate(raw_response: str)`: Validates the output against schema.
+
+- **`results_store.py`**: SQLite Database via SQLAlchemy.
+  - Provides ORM models (`Job`, `Result`, `Error`).
+  - `init_db()`, `get_db()`
+  - Job helpers: `create_job()`, `get_job()`, `update_job_status()`, `increment_job_counters()`.
+  - Result helpers: `save_result()`, `get_results()`, `get_result_module()`.
+  - Error helpers: `log_error()`.
+
+- **`resume_parser.py`**: Text extraction.
+  - `get_ocr_reader()`: Lazy load EasyOCR.
+  - `extract_text_ocr(path)`, `extract_text_pdf(path)`, `extract_text_docx(path)`
+  - `extract_text(path)`: Auto-detects and extracts text from a PDF/DOCX.
+
+- **`vector_store.py`**: Vector store facade.
+  - `upsert_document(...)`
+  - `query_top_k(...)`
+
+### Providers Module (`/providers/`)
+
+- **`base.py`**: Abstract Base Classes.
+  - Defines `EmbeddingProvider`, `VectorStore`, `LLMClient` interfaces.
+
+- **`embedding_local.py`**: Local embedded loaded as singleton.
+  - `get_embedding_provider()`: Returns `LocalEmbeddingProvider` using `all-MiniLM-L6-v2`.
+
+- **`llm_anthropic.py`**: Client for Anthropic.
+  - `AnthropicClient.complete(...)`
+- **`llm_gemini.py`**: Client for Google Gemini.
+  - `GeminiClient.complete(...)`
+- **`llm_grok.py`**: Client for xAI Grok.
+  - `GrokClient.complete(...)`
+- **`llm_ollama.py`**: Client for Local Ollama.
+  - `OllamaClient.complete(...)`
+- **`llm_openai.py`**: Client for OpenAI.
+  - `OpenAIClient.complete(...)`
+
+- **`vector_chroma.py`**: ChromaDB persistent store.
+  - `ChromaVectorStore`: Implements `VectorStore` via `chromadb` persisting at `/data/chroma/`.
+  - `get_vector_store()`: Singleton factory.
+
+- **`zoho_auth.py`**: Zoho Authentication via `httpx`.
+  - `ZohoAuth.get_token()` / `get_valid_zoho_token()`: Refreshes access token based on config.
+
+- **`zoho_client.py`**: Zoho API Client.
+  - `ZohoClient`: Abstraction over `https://recruit.zoho.*`.
+    - `get_job_description(...)`: Fetches JD text.
+    - `get_candidates_for_job(...)`: Lists candidate IDs.
+    - `get_candidate_profile(...)`: Fetches custom field mapping.
+    - `download_candidate_resume(...)`: Obtains resume attachment (PDF/DOCX).
+    - `download_all_resumes_async(...)`: Batch parallel download.
+    - Feedback loops (`update_candidate_fields(...)`, `update_application_status(...)`, `write_ats_score_to_zoho(...)`): To write assessment values back into the ATS system.

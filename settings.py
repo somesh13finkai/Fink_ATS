@@ -42,6 +42,11 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GROK_API_KEY: str = ""
 
+    # ── Google Vertex AI (fallback for Gemini if GEMINI_API_KEY is absent) ─
+    GOOGLE_APPLICATION_CREDENTIALS: str = ""   # path to service-account .json
+    VERTEX_PROJECT: str = ""                   # GCP project ID
+    VERTEX_LOCATION: str = "us-central1"       # Vertex AI region
+
     # ── Zoho Recruit API ───────────────────────────────────────────────────
     ZOHO_CLIENT_ID: str = ""
     ZOHO_CLIENT_SECRET: str = ""
