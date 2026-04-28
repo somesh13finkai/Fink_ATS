@@ -78,13 +78,13 @@ with st.sidebar:
     model = st.text_input(
         "Model Name",
         value={
-            "Gemini": "gemini-1.5-flash",
+            "Gemini": "gemini-2.5-pro",
             "OpenAI": "gpt-4o-mini",
-            "Anthropic": "claude-3-haiku-20240307",
+            "Anthropic": "claude-opus-4-6",
             "Grok": "grok-beta",
             "Ollama": "llama3",
         }.get(provider, ""),
-        placeholder="e.g. gemini-1.5-flash",
+        placeholder="e.g. gemini-2.5-pro",
     )
     api_key = st.text_input(
         "API Key",

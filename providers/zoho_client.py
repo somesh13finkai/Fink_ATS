@@ -10,12 +10,14 @@ from settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-# Zoho Recruit hiring pipeline stages (standard values)
+# Zoho Recruit hiring pipeline stages (standard & custom values)
 HIRING_STAGES = [
     "New",
+    "Waiting-for-Evaluation",
+    "Qualified",
+    "Interview-to-be-Scheduled",
     "Screening",
     "Submission",
-    "Interview",
     "Offer",
     "Hired",
     "Rejected",
@@ -128,11 +130,11 @@ class ZohoClient:
         )
         return profile
 
-    async def download_candidate_resume(self, candidate_id: str, job_id: str) -> Optional[Path]:
+    async def download_candidate_resume(self, candidate_id: str, job_id: str) -> Optional[tuple[Path, str]]:
         """
         Fetch the best resume attachment for a candidate and save to disk.
         Prefers PDF/DOCX files with 'resume' or 'cv' in the filename.
-        Returns the local Path to the saved file.
+        Returns the (local Path, candidate_id) tuple.
         """
         att_url = f"{self.base_url}/Candidates/{candidate_id}/Attachments"
         list_resp = await self._request("GET", att_url)
@@ -170,7 +172,7 @@ class ZohoClient:
         # --- OPTIMIZATION: Skip if already exists ---
         if file_path.exists():
             logger.info("Skipping existing resume: %s", filename)
-            return file_path
+            return (file_path, candidate_id)
 
         dl_resp = await self._request("GET", f"{att_url}/{att_id}", follow_redirects=True)
         if dl_resp.status_code != 200:
@@ -179,14 +181,15 @@ class ZohoClient:
 
         file_path.write_bytes(dl_resp.content)
         logger.info("Downloaded resume: %s", filename)
-        return file_path
+        return (file_path, candidate_id)
 
-    async def download_all_resumes_async(self, candidates: List[Dict], job_id: str, concurrency: int = 10) -> List[Path]:
+    async def download_all_resumes_async(self, candidates: List[Dict], job_id: str, concurrency: int = 10) -> List[tuple[Path, str]]:
         """
         Asynchronously download resumes for all candidates with controlled concurrency.
+        Returns a list of (Path, candidate_id) tuples.
         """
         semaphore = asyncio.Semaphore(concurrency)
-        saved_paths: List[Path] = []
+        saved_paths: List[tuple[Path, str]] = []
         
         async def _sem_download(cand_id: str):
             async with semaphore:
@@ -200,7 +203,7 @@ class ZohoClient:
         
         results = await asyncio.gather(*tasks, return_exceptions=True)
         for res in results:
-            if isinstance(res, Path):
+            if isinstance(res, tuple):
                 saved_paths.append(res)
             elif isinstance(res, Exception):
                 logger.error("Async download task failed: %s", res)

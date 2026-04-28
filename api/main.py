@@ -173,33 +173,17 @@ async def _run_zoho_orchestration(zoho_job_id: str):
             
             # 3. Download Resume Attachments (Async with controlled concurrency)
             # Default concurrency is 10 as set in the method
-            saved_paths = await client.download_all_resumes_async(candidates, zoho_job_id)
+            saved_paths_with_ids = await client.download_all_resumes_async(candidates, zoho_job_id)
             
             # Reconstruct zoho_id_map for ingestion
-            zoho_id_map: Dict[str, str] = {}
-            # We need to match filenames to IDs. 
-            # Since we don't have a direct mapping from download_all_resumes_async results yet,
-            # and filenames might be duplicates/generic, let's refine this.
-            # Actually, the ingestion logic uses filename to look up the ID.
-            # During download_candidate_resume, we log the filename.
-            # For now, let's assume we can re-derive it or just pass it in.
-            # To be safe, I'll update the download_all_resumes_async to return better info.
-            
-            # Wait, I just realized my download_all_resumes_async returns List[Path].
-            # I should probably have it return mapping.
-            # But I can also just re-map based on the candidates list since I know the logic.
-            for cand in candidates:
-                cid = cand.get("id")
-                # Filename logic from ZohoClient: target_att.get("File_Name", f"resume_{candidate_id}.pdf")
-                # This is tricky because we choose the "best" attachment.
-                # Let's just trust that the files exists in the directory.
-                pass
+            zoho_id_map: Dict[str, str] = {path.name: cid for path, cid in saved_paths_with_ids}
+            saved_paths = [path for path, cid in saved_paths_with_ids]
 
         # 4. Trigger Internal Pipeline
         if saved_paths:
             logger.info("[%s] Successfully downloaded %d resumes. Bridging to internal Vector Engine...", zoho_job_id, len(saved_paths))
             # Hand over to the primary ingestion function on a background thread
-            await asyncio.to_thread(_run_ingestion, zoho_job_id, saved_paths)
+            await asyncio.to_thread(_run_ingestion, zoho_job_id, saved_paths, zoho_id_map)
         else:
             logger.warning("[%s] No valid attachments found to ingest.", zoho_job_id)
             update_job_status(zoho_job_id, "done", db)
@@ -219,6 +203,7 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
     from pipeline.llm_client import get_llm_client, assess_candidate
     from pipeline.response_parser import parse_and_validate
     from pipeline.docx_renderer import render_module
+    from providers.zoho_client import ZohoClient
     from pathlib import Path
 
     db = SessionLocal()
@@ -259,7 +244,8 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
 
                 try:
                     logger.info("[%s] ⏳ Assessing Candidate #%d: %s... (Waiting for LLM response)", job_id, rank_idx, filename)
-                    raw_response = assess_candidate(
+                    raw_response = await asyncio.to_thread(
+                        assess_candidate,
                         llm=llm,
                         resume_text=resume_text,
                         jd_text=jd_text,
@@ -304,9 +290,19 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
                                 recommendation=rec
                             )
                             
-                            # Auto-move Top 1 to Interview
-                            if rank_idx == 1:
-                                await zoho_client.update_application_status(job_id, zoho_id, "Interview")
+                            # Auto-move candidates exceeding 7.5/10.0 threshold
+                            if fit_score >= 7.5:
+                                tier_upper = tier.upper()
+                                if "SENIOR" in tier_upper:
+                                    stage = "Interview-to-be-Scheduled"
+                                elif "MID" in tier_upper:
+                                    stage = "Qualified"
+                                elif "JUNIOR" in tier_upper:
+                                    stage = "Waiting-for-Evaluation"
+                                else:
+                                    stage = "Qualified"
+
+                                await zoho_client.update_application_status(job_id, zoho_id, stage)
                                 
                         except Exception as zerr:
                             logger.error("[%s] Zoho Sync failed for %s: %s", job_id, filename, zerr)

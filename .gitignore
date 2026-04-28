@@ -59,6 +59,9 @@ Thumbs.db
 .project
 .settings/
 
+credentials.json
+
+
 # Project specific
 ATS_RAG_Pipeline_PRD*.pdf
 

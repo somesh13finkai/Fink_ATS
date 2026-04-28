@@ -12,7 +12,7 @@ JOB_ID = "509822000009695859"
 def poll_status(job_id):
     print(f"⏳ Polling status for job {job_id}...")
     while True:
-        resp = httpx.get(f"{BASE_URL}/api/status/{job_id}")
+        resp = httpx.get(f"{BASE_URL}/api/status/{job_id}", timeout=60.0)
         data = resp.json()
         status = data.get("status")
         processed = data.get("processed")
@@ -57,14 +57,26 @@ def run_e2e():
         print(f"❌ Could not read JD from disk: {e}")
         return
 
+    provider = settings.DEFAULT_LLM_PROVIDER
+    model = settings.DEFAULT_LLM_MODEL
+
+    api_key_map = {
+        "anthropic": settings.ANTHROPIC_API_KEY if settings.ANTHROPIC_API_KEY else "",
+        "gemini": settings.GEMINI_API_KEY if settings.GEMINI_API_KEY else "",
+        "openai": settings.OPENAI_API_KEY if settings.OPENAI_API_KEY else "",
+        "grok": settings.GROK_API_KEY if settings.GROK_API_KEY else "",
+    }
+    
+    api_key = api_key_map.get(provider, "")
+
     rank_resp = httpx.post(
         f"{BASE_URL}/api/rank",
         json={
             "job_id": JOB_ID,
             "jd_text": jd_text,
-            "provider": "anthropic", # Using Haiku for fast test
-            "model": "claude-3-haiku-20240307",
-            "api_key": "", # Should be picked up from .env
+            "provider": provider,
+            "model": model,
+            "api_key": api_key,
             "zoho_sync": True
         }
     )
