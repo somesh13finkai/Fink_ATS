@@ -268,3 +268,37 @@ pytest tests/test_metadata.py -v
     - `download_candidate_resume(...)`: Obtains resume attachment (PDF/DOCX).
     - `download_all_resumes_async(...)`: Batch parallel download.
     - Feedback loops (`update_candidate_fields(...)`, `update_application_status(...)`, `write_ats_score_to_zoho(...)`): To write assessment values back into the ATS system.
+
+---
+
+## ⚙️ How to Manipulate Pipeline Behavior
+
+You can easily customize the behavior, strictness, and performance of the ATS pipeline by tweaking specific files and settings:
+
+### 1. Adjusting the LLM Evaluation Prompt (Strictness & Criteria)
+The entire logic of how candidates are assessed, scored, and tiered is controlled by the system prompt.
+- **File:** `prompts/assess_v1.txt`
+- **What to change:** Modify the prompt instructions to change the strictness of the grading, add specific mandatory skills, or alter the JSON output schema (if you also update the corresponding Pydantic schema in `api/schemas.py`).
+
+### 2. Tuning the Retrieval Range (Top K)
+By default, the semantic search phase selects the top 30 candidates to pass to the LLM. 
+- **File:** `settings.py`
+- **Variable:** `TOP_K = 30`
+- **What to change:** Increase this number to evaluate more candidates with the LLM (costs more tokens/API calls), or decrease it for faster, cheaper runs.
+
+### 3. Modifying Chunking Strategy
+Resumes are split into chunks before being embedded into ChromaDB.
+- **File:** `settings.py`
+- **Variables:** `CHUNK_SIZE = 512`, `CHUNK_OVERLAP = 50`
+- **What to change:** Adjust these if you find that the semantic search is missing context (larger chunks) or losing precision (smaller chunks).
+
+### 4. Changing the Embedding Model
+The local sentence transformer used for zero-cost semantic search.
+- **File:** `settings.py`
+- **Variable:** `EMBEDDING_MODEL = "all-MiniLM-L6-v2"`
+- **What to change:** You can upgrade to a heavier model like `all-mpnet-base-v2` for better semantic matching accuracy at the cost of slight ingestion speed.
+
+### 5. LLM Settings
+While the Streamlit UI allows you to select the LLM and API keys, defaults can be hardcoded.
+- **File:** `settings.py`
+- **Variables:** `DEFAULT_LLM_PROVIDER`, `LLM_TEMPERATURE` (default `0.0` for consistency), `LLM_MAX_TOKENS`.
