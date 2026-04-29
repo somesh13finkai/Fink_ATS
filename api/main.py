@@ -204,10 +204,16 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
     from pipeline.response_parser import parse_and_validate
     from pipeline.docx_renderer import render_module
     from providers.zoho_client import ZohoClient
+    from providers.vector_chroma import get_vector_store
     from pathlib import Path
 
     db = SessionLocal()
     try:
+        # Clear previous results so they don't pile up on re-runs
+        from pipeline.results_store import Result
+        db.query(Result).filter(Result.job_id == job_id).delete()
+        db.commit()
+        
         update_job_status(job_id, "running", db)
         start_ts = time.perf_counter()
         
@@ -224,6 +230,10 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
         prompt_path = Path("prompts/assess_v1.txt")
         system_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
 
+        # Prepare vector store for full-text retrieval
+        vector_store = get_vector_store()
+        collection_name = f"{_settings.CHROMA_COLLECTION_PREFIX}_{job_id}"
+
         logger.info("[%s] 🎯 Semantic search retrieved %d candidates. Starting LLM Assessment...", job_id, len(top_candidates))
 
         async with ZohoClient() as zoho_client:
@@ -239,8 +249,21 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
                 doc_id = candidate["doc_id"]
                 meta = candidate.get("metadata", {})
                 filename = meta.get("filename", doc_id)
-                resume_text = candidate.get("text", "")
                 similarity_score = candidate.get("similarity_score", 0.0)
+
+                # ── Full-text retrieval fix ───────────────────────────────────
+                # Reassemble the full resume from all stored chunks so the LLM
+                # evaluates the candidate's complete career history, not just
+                # the one chunk that happened to match semantically.
+                full_resume_text = await asyncio.to_thread(
+                    vector_store.get_full_text, doc_id, collection_name
+                )
+                resume_text = full_resume_text if full_resume_text else candidate.get("text", "")
+                logger.info(
+                    "[%s] 📄 Full resume retrieved for %s (%d chars)",
+                    job_id, filename, len(resume_text),
+                )
+                # ─────────────────────────────────────────────────────────────
 
                 try:
                     logger.info("[%s] ⏳ Assessing Candidate #%d: %s... (Waiting for LLM response)", job_id, rank_idx, filename)
@@ -291,7 +314,9 @@ async def _run_ranking(job_id: str, jd_text: str, provider: str, model: str, api
                             )
                             
                             # Auto-move candidates exceeding 7.5/10.0 threshold
-                            if fit_score >= 7.5:
+                            # TESTING THRESHOLD: lowered to 1.0 to verify stage routing works.
+                            # Restore to 7.5 (or desired production value) after testing.
+                            if fit_score >= 1.0:
                                 tier_upper = tier.upper()
                                 if "SENIOR" in tier_upper:
                                     stage = "Interview-to-be-Scheduled"
@@ -425,6 +450,13 @@ async def ingest_zoho_job(request: ZohoIngestRequest, background_tasks: Backgrou
     job = get_job(zoho_job_id, db)
     if not job:
         create_job(job_id=zoho_job_id, total_files=0, db=db)
+    else:
+        # Reset counters for fresh ingestion so they don't accumulate across runs
+        job.total_files = 0
+        job.processed = 0
+        job.failed = 0
+        job.status = "queued"
+        db.commit()
         
     background_tasks.add_task(_run_zoho_orchestration, zoho_job_id)
 

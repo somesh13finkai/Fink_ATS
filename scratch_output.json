@@ -1,0 +1,116 @@
+{
+  "Origin": "Applied",
+  "Email": "jagadeesh.steve@gmail.com",
+  "$currency_symbol": "\u20b9",
+  "$whatsapp_available": null,
+  "Is_Blocked__s": false,
+  "Last_Activity_Time": "2026-04-29T17:30:30+05:30",
+  "Highest_Qualification_Held": "BTech (Hons",
+  "Skill_Set": "Management,Research Skills,Product Management",
+  "$state": "save",
+  "$converted": false,
+  "$process_flow": false,
+  "Updated_On": "2026-04-29T17:30:30+05:30",
+  "Current_Employer": "UGRO acquired MyShubhLife",
+  "Street": null,
+  "Zip_Code": null,
+  "id": "509822000009889558",
+  "Experience_in_Years": 4,
+  "$approved": true,
+  "$approval": {
+    "delegate": false,
+    "approve": false,
+    "reject": false,
+    "resubmit": false
+  },
+  "Candidate_Status": "Associated",
+  "Candidate_ID": "ZR_27890_CAND",
+  "Last_Mailed_Time": "2026-04-06T02:05:20+05:30",
+  "Created_Time": "2026-04-06T02:05:19+05:30",
+  "$followed": false,
+  "Candidate_Owner": {
+    "name": "Support Finkraft",
+    "id": "509822000005760045"
+  },
+  "$editable": true,
+  "Is_Locked": false,
+  "City": null,
+  "Is_Unqualified": false,
+  "Associated_Tags": [],
+  "State": null,
+  "Country": null,
+  "Created_By": {
+    "name": "Support Finkraft",
+    "id": "509822000005760045"
+  },
+  "Is_Attachment_Present": true,
+  "Rating": null,
+  "$applied_with_linkedin": null,
+  "$social_profiles": "https://www.linkedin.com/in/jagadeesh-e-959a14184?utm_source=share_via&utm_content=profile&utm_medium=member_ios||||||||||||",
+  "Current_Job_Title": "Product Manager",
+  "Salutation": null,
+  "Linkedin_URL": null,
+  "Source": "LinkedIn-Premium",
+  "First_Name": "Jagadeesh",
+  "Full_Name": "Jagadeesh Eslavath",
+  "Modified_By": {
+    "name": "Support Finkraft",
+    "id": "509822000005760045"
+  },
+  "Experience_Details": [
+    {
+      "Company": "UGRO acquired MyShubhLife",
+      "I_currently_work_here": true,
+      "Summary": "MyShubhLife, a Fintech acquired by UGRO, an NBFC, that does embedded MSME digital lending with Loan Service Providers(LSPs)\n* Strategic Product Lead (Embedded Finance): Orchestrated the end-to-end product strategy, roadmap, and API-led integration\n  for a multi-platform lending ecosystem (PhonePe, Paytm, BharatPe, Mobikwik, Flipkart, etc.), scaling the MSME total loan\n  disbursals to 4,500cr+ in 1.5years.\n\n* Strategic Partnership Lead (PhonePe): Engineered the core API-led integration for PhonePe's merchant lending vertical,\n  managing the full product lifecycle for scaling total disbursals to 3500cr+ and expected to grow 6000cr+ by the end of 2026.\n  and served as the primary technical and strategic lead for end-to-end journey integrations and continuous product iterations.\n* Zero-Defect Product Launch: Single-handedly conceptualized and architected the \"Top Up Loan\" module; delivered a bug-free\n  rollout that currently services a 500cr+ portfolio with 100% system uptime since launch.\n\n* Operational Security, & Automation: Integrated Tier-1 KYC and Fraud providers (HyperVerge, Decentro, Karza, Signzy), reducing\n  manual verification overhead by 25% and enhancing risk mitigation for sole-proprietor lending.\n* CX Transformation: Architected an omni-channel support ecosystem using Kapture CRM and Exotel, automating 70% of routine\n  queries and significantly reducing Cost-Per-Ticket through Zoho chatbot deployments.\n* Product Head: Lead a high-performing 7-member team of PMs and APMs; established standar, dized product discovery frameworks and\n  Agile methodologies to improve cross-functional delivery speed by identifying and removing development bottlenecks.",
+      "Work_Duration": {
+        "from": "2023-07-01"
+      },
+      "id": "509822000009889564",
+      "Occupation_Title": "Product Manager"
+    },
+    {
+      "Company": "Workruit",
+      "I_currently_work_here": false,
+      "Summary": "* Did data analysis to understand user patterns, behavior and market research to know customer pain points, industry trends, competitors'\n  offerings to categorize features into freemium, resulting in a 33% increase in user retention and 25% increase in user base.\n* Identified improvement opportunities through investigating user data, behavior, and market research to understand data points to\nRevamp App and Web Ui designs resulting in 24% conversion rate and 30% engagement rate.\n* Did data analysis to understand user patterns, behavior and market research to know customer pain points, industry trends, competitors'\n  offerings to categorize features into freemium, resulting in a 33% increase in user retention and 25% increase in user base.\n* Prioritized enhancing the existing algorithms' accuracy to meet customers' requirements/needs that resulted increase in accuracy, which\n  led to an improvement in 68% customer satisfaction and an 79% decrease in churn rate.\n* Created product plan, roadmap and prototype of a project that aimed to connect resume builders with experts in reviewing and\n  building resumes, CVs and cover letters, which saw a revenue generation possibility of 20 L/month",
+      "Work_Duration": {
+        "from": "2022-11-01",
+        "to": "2023-02-01"
+      },
+      "id": "509822000009889565",
+      "Occupation_Title": "Product Manager"
+    },
+    {
+      "Company": "Spyne.ai",
+      "I_currently_work_here": false,
+      "Summary": "* Oversaw product management for Fashion, Footwear, and Food cataloging verticals, translating complex business requirements into\n  targeted product specifications aligned with user needs.\n* Through data analysis and market research identified and addressed drawbacks of existing functionalities, updated them with\n  innovative ideas mapping the user pain points, resulting in a 30% increase in User Engagement and increase in Retention.\n\n* Fostered cross-functional collaboration with engineering, design, and marketing teams to ensure seamless implementation\n  of product updates and new features. Effectively communicated product vision and updates to stakeholders, ensuring alignment and\n  support across all levels of the organization.",
+      "Work_Duration": {
+        "from": "2021-10-01",
+        "to": "2022-03-01"
+      },
+      "id": "509822000009889566",
+      "Occupation_Title": "Product Analyst"
+    }
+  ],
+  "Profile_Summary__s": null,
+  "Educational_Details": [
+    {
+      "Institute_School": "IIT Kharagpur | West Bengal",
+      "Currently_pursuing": false,
+      "Degree": "BTech (Hons",
+      "Major_Department": "Computer Science & Engineering",
+      "Duration": {
+        "from": "2016-01-01",
+        "to": "2020-01-01"
+      },
+      "id": "509822000009889563"
+    }
+  ],
+  "$converted_detail": {},
+  "Career_Page_Invite_Status": "To-be-invited",
+  "Mobile": "+919963646596",
+  "Last_Name": "Eslavath",
+  "Current_Salary": null,
+  "Associated_any_Social_Profiles": true,
+  "$approval_state": "approved",
+  "Expected_Salary": null
+}

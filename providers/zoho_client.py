@@ -100,8 +100,12 @@ class ZohoClient:
             data = resp.json()
             batch = data.get("data", [])
             candidates.extend(batch)
-            if not data.get("info", {}).get("more_records"):
+            
+            # The /associate endpoint doesn't always reliably return info.more_records
+            # The safest pagination check is whether the batch is smaller than per_page
+            if len(batch) < 200:
                 break
+                
             page += 1
         logger.info("Fetched %d candidates for job %s", len(candidates), job_id)
         return candidates

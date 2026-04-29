@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # ── LLM defaults (overridden at runtime from Streamlit sidebar) ────────
     DEFAULT_LLM_PROVIDER: str = "gemini"
-    DEFAULT_LLM_MODEL: str = "gemini-1.5-flash"
+    DEFAULT_LLM_MODEL: str = "gemini-2.5-flash"
     LLM_TEMPERATURE: float = 0.0
     LLM_MAX_TOKENS: int = 8192
     LLM_MAX_RETRIES: int = 3

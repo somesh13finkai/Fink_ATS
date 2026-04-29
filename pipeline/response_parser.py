@@ -105,8 +105,23 @@ def parse_and_validate(raw_response: str) -> Optional[dict]:
     # Top-level key validation
     missing = REQUIRED_KEYS - module.keys()
     if missing:
-        logger.error("Assessment module missing keys: %s", missing)
-        return None
+        # Fallback: Sometimes the LLM incorrectly nests 'recommendation' inside 'decision_framework'
+        if missing == {"recommendation"} and "decision_framework" in module:
+            df = module["decision_framework"]
+            if isinstance(df, dict):
+                if "recommendation" in df:
+                    module["recommendation"] = df["recommendation"]
+                    missing.remove("recommendation")
+                elif "label" in df:
+                    module["recommendation"] = df["label"]
+                    missing.remove("recommendation")
+                    
+        if missing:
+            logger.error("Assessment module missing keys: %s", missing)
+            # Dump the failed output to disk for debugging
+            with open("failed_missing_keys.json", "w", encoding="utf-8") as f:
+                json.dump(module, f, indent=2)
+            return None
 
     # profile_tier
     if module["profile_tier"] not in VALID_TIERS:

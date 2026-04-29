@@ -138,6 +138,59 @@ class ChromaVectorStore(VectorStore):
 
         return output
 
+    def get_full_text(self, doc_id: str, collection_name: str) -> str:
+        """
+        Reassemble the full document text for a given doc_id by fetching all
+        of its stored chunks from ChromaDB and joining them in order.
+
+        This is used to pass the complete resume to the LLM rather than a
+        single best-matching chunk, which leads to far more accurate scoring.
+
+        Args:
+            doc_id:          SHA-256 document ID (without chunk suffix).
+            collection_name: ChromaDB collection to query.
+
+        Returns:
+            Full concatenated text of the document, or empty string on failure.
+        """
+        collection = self._get_collection(collection_name)
+        try:
+            results = collection.get(
+                where={"$and": [{"chunk_index": {"$gte": 0}}]},
+                where_document={"$contains": ""},
+            )
+        except Exception:
+            # Fallback: fetch by ID prefix since ChromaDB may not support all where filters
+            results = None
+
+        # Preferred path: filter by ID prefix
+        try:
+            all_ids = collection.get(ids=None, include=["documents", "metadatas"])
+            chunk_pairs = []
+            for cid, doc, meta in zip(
+                all_ids["ids"], all_ids["documents"], all_ids["metadatas"]
+            ):
+                parts = cid.rsplit("_", 1)
+                if len(parts) == 2 and parts[0] == doc_id:
+                    chunk_idx = meta.get("chunk_index", 0)
+                    chunk_pairs.append((chunk_idx, doc))
+
+            if not chunk_pairs:
+                logger.warning("No chunks found for doc_id=%s", doc_id)
+                return ""
+
+            chunk_pairs.sort(key=lambda x: x[0])
+            full_text = "\n".join(text for _, text in chunk_pairs)
+            logger.debug(
+                "Reassembled %d chunks for doc_id=%s (%d chars)",
+                len(chunk_pairs), doc_id, len(full_text),
+            )
+            return full_text
+
+        except Exception as exc:
+            logger.error("get_full_text failed for doc_id=%s: %s", doc_id, exc)
+            return ""
+
 
 # Module-level singleton
 _store_instance: ChromaVectorStore | None = None
